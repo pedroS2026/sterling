@@ -36,7 +36,7 @@ const APP_ID = 'digitaliza-urpin-2026';
 const wayu = new WayuPay({
   publicKey: process.env.WAYU_PUBLIC_KEY,
   secretKey: process.env.WAYU_SECRET_KEY,
-  sandbox: true, // Cambiar a false en producción
+  sandbox: true, // Cambiar a false en producción (el SDK también lo detecta por las llaves pk_sbox_)
 });
 
 const app = express();
@@ -77,8 +77,8 @@ function obtenerFechaLocal(zonaHoraria = 'America/Caracas') {
   const fechaISO = formato.format(ahora); // YYYY-MM-DD
   const [year, month, day] = fechaISO.split('-');
   return {
-    fechaISO,                             // 2026-10-05
-    fechaCompacta: `${year}${month}${day}`, // 20261005
+    fechaISO,                             
+    fechaCompacta: `${year}${month}${day}`, 
     year, month, day
   };
 }
@@ -304,18 +304,23 @@ app.post('/api/crear-link-pago', async (req, res) => {
     await pedidoRef.set(pedidoData);
     console.log(`✅ Pedido creado: ${referencia}`);
 
-    // ========== 9. GENERAR LINK DE PAGO ==========
-    const result = await wayu.checkout.generatePaymentUrl({
+    // ========== 9. GENERAR LINK DE PAGO (FORMATO OFICIAL SDK) ==========
+    const wayuPayload = {
       amount: {
-        value: parseFloat(totalConIVA.toFixed(2)),
+        value: parseFloat(totalConIVA.toFixed(2)), // Wayu requiere el objeto amount
         currency: 'USD',
       },
       product_name: `Pedido ${referencia}`,
       product_description: `Pedido para ${business.name || clienteId}`,
-    });
+      reference: referencia // Para que puedas rastrear el pago
+    };
+
+    console.log('📤 Enviando a Wayu:', JSON.stringify(wayuPayload, null, 2));
+
+    const result = await wayu.checkout.generatePaymentUrl(wayuPayload);
 
     await pedidoRef.update({
-      transactionId: result.transactionId
+      transactionId: result.transactionId || result.id
     });
 
     console.log(`✅ Link de pago generado para ${referencia}`);
@@ -324,8 +329,8 @@ app.post('/api/crear-link-pago', async (req, res) => {
     res.json({
       success: true,
       referencia: referencia,
-      link: result.generatePaymentLink,
-      transactionId: result.transactionId,
+      link: result.generatePaymentLink || result.url || result.link,
+      transactionId: result.transactionId || result.id,
       totalValidado: parseFloat(totalConIVA.toFixed(2)),
       totalLocal: totalFinalLocal,
       numeroDia: refData.numero
